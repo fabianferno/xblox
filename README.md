@@ -6,12 +6,53 @@
 
 This repository contains the first MVP. It provides a localhost-only HTTP server, an in-memory event/decision store, Xbox controller discovery, A/B approval controls, and controller haptics driven over raw HID.
 
-### Connect the controller over Bluetooth, not USB
+### Alert channels: rumble on Bluetooth, sound on USB
 
-**Haptics only work when the controller is paired over Bluetooth.** This is not a
-preference; on USB there is no path to the motors at all.
+**The controller only vibrates over Bluetooth.** On USB there is no path to the
+motors for any application, so `xblox` falls back to playing a distinct macOS
+system sound per event. Button input and approvals work identically on both
+transports; only the alert channel differs.
 
-CoreHaptics cannot drive an Xbox controller on macOS. `GCDeviceHaptics`
+`GET /health` reports `alertChannel` as `rumble`, `sound`, or `none`. Set
+`XBLOX_SOUND=0` to disable the audible fallback.
+
+| Event | Rumble | Sound |
+| --- | --- | --- |
+| `approval_required` | two hard pulses, repeating every 3s | Submarine |
+| `agent_started` | one soft pulse | Pop |
+| `agent_completed` | three pulses | Glass |
+| `agent_failed` | one long heavy pulse | Basso |
+
+#### Why USB cannot rumble
+
+This is a platform limit, not something `xblox` can code around.
+
+Apple ships a DriverKit extension, `com.apple.gamecontroller.driver.XboxGamepad`,
+which claims the controller on USB. It holds interface 0 — the only interface
+with endpoints, and the one carrying GIP rumble — exclusively. Opening it from
+user space fails in every mode, including `deviceSeize`:
+
+```
+interface 0 — current owner: XboxSeriesXGamepad
+  open(none): FAILED   open(deviceCapture): FAILED   open(deviceSeize): FAILED
+```
+
+Above that, the HID report IDs the driver publishes are GIP command IDs: `0x01`
+acknowledge, `0x05` power, `0x07` virtual key, `0x20` input. Rumble is GIP
+`0x09`, which is absent from the descriptor, so IOKit rejects any write to it.
+
+Chrome's Gamepad API fails the same way on USB — it reports
+`vibrationActuator: present` with `dual-rumble` and `trigger-rumble` support,
+`playEffect()` resolves without error, and no motor moves. Use
+`Tools/rumble-test.html` to reproduce that.
+
+The only route to USB rumble would be a DriverKit extension replacing Apple's,
+which needs the `com.apple.developer.driverkit.transport.usb` entitlement,
+reduced security on Apple Silicon, and reimplementing GIP input parsing. A
+charge-only USB cable is the practical alternative: the pad stays on Bluetooth
+and keeps its rumble while charging.
+
+CoreHaptics also cannot drive an Xbox controller on macOS. `GCDeviceHaptics`
 advertises eight haptic localities and CoreHaptics accepts every pattern and
 reports success, but no motor moves — verified over USB at full intensity, with
 a two second pulse, across all eight localities, with no error at any layer.
@@ -57,13 +98,15 @@ swiftc -O Tools/rumble-sweep.swift -o Tools/rumble-sweep && ./Tools/rumble-sweep
 `hid-info` dumps the report descriptor and every output channel the controller
 accepts, on whichever transport it is currently using. `rumble-sweep` drives the
 motors directly; `bt` plays each motor in turn, `report1`/`report5` probe the USB
-channels byte by byte, and `off` silences everything.
+channels byte by byte, and `off` silences everything. `usb-probe` reports which
+driver owns each USB interface and whether it can be opened or seized.
+`rumble-test.html` checks rumble through Chrome's Gamepad API for comparison.
 
 ## Run
 
 Requirements: macOS 13+, Xcode command-line tools, and an Xbox controller paired
-to the Mac **over Bluetooth** (see the haptics note above — USB gives you input
-but no vibration).
+to the Mac. Pair it **over Bluetooth** for vibration; on USB you still get input
+and approvals, with audible alerts instead (see the alert channel note above).
 
 ```bash
 swift run xblox

@@ -66,6 +66,8 @@ struct HealthResponse: Codable {
     let pendingApprovalID: String?
     let rumbleAvailable: Bool
     let rumbleStatus: String
+    let alertChannel: String
+    let soundStatus: String
 
     // Swift omits nil optionals by default, which would make the response shape
     // change depending on state. Adapters poll this endpoint, so always emit
@@ -81,6 +83,8 @@ struct HealthResponse: Codable {
         try container.encode(pendingApprovalID, forKey: .pendingApprovalID)
         try container.encode(rumbleAvailable, forKey: .rumbleAvailable)
         try container.encode(rumbleStatus, forKey: .rumbleStatus)
+        try container.encode(alertChannel, forKey: .alertChannel)
+        try container.encode(soundStatus, forKey: .soundStatus)
     }
 }
 

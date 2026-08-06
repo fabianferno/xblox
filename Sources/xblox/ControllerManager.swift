@@ -6,6 +6,13 @@ final class ControllerHaptics {
     private var engines: [ObjectIdentifier: CHHapticEngine] = [:]
     private var activePlayers: [CHHapticPatternPlayer] = []
     let rumble = RumbleDevice()
+    let sound = AlertSound()
+
+    /// Which channel the user will actually be alerted through right now.
+    var alertChannel: String {
+        if rumble.isAvailable { return "rumble" }
+        return sound.isEnabled ? "sound" : "none"
+    }
     private var approvalTimer: Timer?
     private var repeatingApprovalID: String?
     private var status = "Not attempted"
@@ -62,14 +69,20 @@ final class ControllerHaptics {
         case .agentFailed: pulse = (1.0, 0.0, 0.90, 0.10, 1)
         }
 
-        // Direct HID rumble is the only path that moves an Xbox pad's motors.
-        // CoreHaptics is kept as a fallback for controllers it does support.
+        // Direct HID rumble is the only path that moves an Xbox pad's motors,
+        // and it exists only over Bluetooth.
         if rumble.isAvailable || rumble.connect() {
             rumble.pulse(intensity: pulse.intensity, duration: pulse.duration, gap: pulse.gap, count: pulse.count)
             setStatus("Playing \(type.rawValue) via HID rumble")
             return
         }
+
+        // No rumble path. CoreHaptics still works for controllers it supports
+        // (DualSense, DualShock 4), so try it, but it silently does nothing on
+        // an Xbox pad — so also alert audibly rather than leave the user with
+        // no signal at all.
         playPulse(intensity: pulse.intensity, sharpness: pulse.sharpness, duration: pulse.duration, count: pulse.count, label: type.rawValue, on: controller)
+        sound.play(type)
     }
 
     private func playPulse(intensity: Float, sharpness: Float, duration: TimeInterval, count: Int, label: String, on controller: GCController?, requestedLocality: GCHapticsLocality? = nil) {

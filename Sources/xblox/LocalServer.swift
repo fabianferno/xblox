@@ -103,11 +103,11 @@ final class LocalServer {
         case ("GET", "/health"):
             let controller = controllerManager?.currentController
             let capability = controllerManager?.hapticsCapability() ?? (reported: false, localities: [])
-            return http(status: 200, body: HealthResponse(status: "ok", controllerConnected: controller != nil, controllerName: controller?.vendorName, controllerReportsHaptics: capability.reported, hapticLocalities: capability.localities, hapticsStatus: haptics.lastStatus, pendingApprovalID: store.newestPendingID(), rumbleAvailable: haptics.rumble.isAvailable, rumbleStatus: haptics.rumble.lastStatus))
+            return http(status: 200, body: HealthResponse(status: "ok", controllerConnected: controller != nil, controllerName: controller?.vendorName, controllerReportsHaptics: capability.reported, hapticLocalities: capability.localities, hapticsStatus: haptics.lastStatus, pendingApprovalID: store.newestPendingID(), rumbleAvailable: haptics.rumble.isAvailable, rumbleStatus: haptics.rumble.lastStatus, alertChannel: haptics.alertChannel, soundStatus: haptics.sound.lastStatus))
         case ("POST", "/v1/haptics/test"):
             let controller = controllerManager?.currentController
             haptics.playDiagnosticBuzz(on: controller)
-            return http(status: 200, body: HealthResponse(status: "buzz sent", controllerConnected: controller != nil, controllerName: controller?.vendorName, controllerReportsHaptics: controller?.haptics != nil, hapticLocalities: [], hapticsStatus: haptics.lastStatus, pendingApprovalID: nil, rumbleAvailable: haptics.rumble.isAvailable, rumbleStatus: haptics.rumble.lastStatus))
+            return http(status: 200, body: HealthResponse(status: "buzz sent", controllerConnected: controller != nil, controllerName: controller?.vendorName, controllerReportsHaptics: controller?.haptics != nil, hapticLocalities: [], hapticsStatus: haptics.lastStatus, pendingApprovalID: nil, rumbleAvailable: haptics.rumble.isAvailable, rumbleStatus: haptics.rumble.lastStatus, alertChannel: haptics.alertChannel, soundStatus: haptics.sound.lastStatus))
         case ("POST", "/v1/haptics/sweep"):
             guard let controller = controllerManager?.currentController, let deviceHaptics = controller.haptics else {
                 return http(status: 400, body: ErrorResponse(error: "No controller with haptics connected"))

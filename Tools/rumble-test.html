@@ -1,0 +1,79 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Gamepad rumble test</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
+  button { font: inherit; padding: .6rem 1rem; margin: .25rem .25rem .25rem 0; cursor: pointer; }
+  #status { padding: .75rem; background: #f4f4f5; border-radius: .4rem; white-space: pre-wrap; }
+  code { background: #f4f4f5; padding: .1rem .3rem; border-radius: .2rem; }
+</style>
+</head>
+<body>
+<h1>Gamepad rumble test</h1>
+<p>Open this in <strong>Chrome</strong>. Press any button on the controller first —
+browsers hide gamepads until they receive input.</p>
+
+<div id="status">Waiting for a gamepad… press a button on the controller.</div>
+
+<p>
+  <button data-effect="dual-rumble">dual-rumble (both motors, 1s)</button>
+  <button data-effect="dual-rumble-weak">weak motor only</button>
+  <button data-effect="dual-rumble-strong">strong motor only</button>
+  <button data-effect="trigger-rumble">trigger-rumble</button>
+</p>
+
+<script>
+const status = document.getElementById('status');
+
+function currentPad() {
+  return [...navigator.getGamepads()].find(Boolean) || null;
+}
+
+function describe(pad) {
+  if (!pad) return 'No gamepad seen yet. Press a button on the controller.';
+  const actuator = pad.vibrationActuator;
+  return [
+    'id: ' + pad.id,
+    'index: ' + pad.index,
+    'connected: ' + pad.connected,
+    'vibrationActuator: ' + (actuator ? 'present' : 'ABSENT'),
+    actuator ? 'actuator type: ' + (actuator.type || '(no type property)') : '',
+    actuator && actuator.effects ? 'supported effects: ' + actuator.effects.join(', ') : ''
+  ].filter(Boolean).join('\n');
+}
+
+window.addEventListener('gamepadconnected', () => { status.textContent = describe(currentPad()); });
+window.addEventListener('gamepaddisconnected', () => { status.textContent = describe(currentPad()); });
+setInterval(() => { if (currentPad()) status.textContent = describe(currentPad()); }, 1000);
+
+document.querySelectorAll('button[data-effect]').forEach(button => {
+  button.addEventListener('click', async () => {
+    const pad = currentPad();
+    if (!pad) { status.textContent = 'No gamepad. Press a button on the controller first.'; return; }
+    const actuator = pad.vibrationActuator;
+    if (!actuator) { status.textContent = describe(pad) + '\n\nNo vibrationActuator on this gamepad.'; return; }
+
+    const kind = button.dataset.effect;
+    let effect = 'dual-rumble';
+    let params = { duration: 1000, startDelay: 0, strongMagnitude: 1.0, weakMagnitude: 1.0 };
+    if (kind === 'dual-rumble-weak')   params = { duration: 1000, startDelay: 0, strongMagnitude: 0.0, weakMagnitude: 1.0 };
+    if (kind === 'dual-rumble-strong') params = { duration: 1000, startDelay: 0, strongMagnitude: 1.0, weakMagnitude: 0.0 };
+    if (kind === 'trigger-rumble') {
+      effect = 'trigger-rumble';
+      params = { duration: 1000, startDelay: 0, strongMagnitude: 1.0, weakMagnitude: 1.0,
+                 leftTrigger: 1.0, rightTrigger: 1.0 };
+    }
+
+    try {
+      const result = await actuator.playEffect(effect, params);
+      status.textContent = describe(pad) + '\n\nplayEffect(' + effect + ') -> ' + result;
+    } catch (error) {
+      status.textContent = describe(pad) + '\n\nplayEffect(' + effect + ') FAILED: ' + error;
+    }
+  });
+});
+</script>
+</body>
+</html>

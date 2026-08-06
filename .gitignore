@@ -6,3 +6,4 @@ DerivedData/
 # Compiled diagnostic tools (build them from the .swift sources in Tools/)
 Tools/rumble-sweep
 Tools/hid-info
+Tools/usb-probe
