@@ -1,0 +1,22 @@
+{
+  "configurations": [
+    {
+      "type": "lldb",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:xblox}",
+      "name": "Debug xblox",
+      "program": "${workspaceFolder:xblox}/.build/debug/xblox",
+      "preLaunchTask": "swift: Build Debug xblox"
+    },
+    {
+      "type": "lldb",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:xblox}",
+      "name": "Release xblox",
+      "program": "${workspaceFolder:xblox}/.build/release/xblox",
+      "preLaunchTask": "swift: Build Release xblox"
+    }
+  ]
+}

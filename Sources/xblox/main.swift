@@ -1,4 +1,10 @@
+import AppKit
 import Foundation
+
+// CoreHaptics communicates through macOS app services. This remains UI-less,
+// but registering as an accessory application gives those services a host.
+let application = NSApplication.shared
+application.setActivationPolicy(.accessory)
 
 let store = EventStore()
 let haptics = ControllerHaptics()
@@ -7,8 +13,11 @@ let server = LocalServer(store: store, haptics: haptics)
 
 server.setControllerManager(controller)
 controller.start()
+// Bind the rumble device up front so /health reports the truth before the
+// first event rather than after it.
+haptics.rumble.connect()
 try server.start()
 
-print("xblox is listening on http://127.0.0.1:8765")
-print("Pair an Xbox controller. A approves and B rejects the newest pending request.")
+// The listener prints its own "listening" line once the port is actually
+// bound, so nothing here should claim success before that happens.
 RunLoop.main.run()
