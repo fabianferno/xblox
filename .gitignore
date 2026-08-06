@@ -7,3 +7,4 @@ DerivedData/
 Tools/rumble-sweep
 Tools/hid-info
 Tools/usb-probe
+Driver/build/

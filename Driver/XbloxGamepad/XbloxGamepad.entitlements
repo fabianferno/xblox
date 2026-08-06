@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    Every one of these is restricted. They cannot be self-assigned: the
+    provisioning profile has to carry them, which means Apple must grant the
+    DriverKit capability to the developer account first.
+    See https://developer.apple.com/system-extensions/
+  -->
+  <key>com.apple.developer.driverkit</key>
+  <true/>
+  <key>com.apple.developer.driverkit.transport.usb</key>
+  <array>
+    <dict>
+      <key>idVendor</key>
+      <integer>1118</integer>
+      <key>idProduct</key>
+      <integer>2834</integer>
+    </dict>
+  </array>
+  <key>com.apple.developer.driverkit.family.hid.device</key>
+  <true/>
+  <key>com.apple.developer.driverkit.family.hid.eventservice</key>
+  <true/>
+</dict>
+</plist>

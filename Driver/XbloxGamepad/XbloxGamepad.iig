@@ -1,0 +1,54 @@
+//
+// XbloxGamepad — a DriverKit replacement for Apple's XboxGamepad driver that
+// exposes the controller's rumble command over USB.
+//
+// Apple's driver translates the controller's GIP protocol into HID by passing
+// each GIP frame through verbatim, using the GIP command byte as the HID report
+// ID. It declares acknowledge (0x01), power (0x05), virtual key (0x07) and
+// input (0x20) — but not rumble (0x09), which is why no application can
+// vibrate an Xbox pad over USB.
+//
+// This driver does the same translation and additionally declares output report
+// 9, so a GIP rumble frame can be written as an ordinary HID report.
+//
+
+#ifndef XbloxGamepad_h
+#define XbloxGamepad_h
+
+#include <DriverKit/IOService.iig>
+#include <USBDriverKit/IOUSBHostPipe.iig>
+#include <HIDDriverKit/IOUserHIDDevice.iig>
+
+class XbloxGamepad: public IOUserHIDDevice
+{
+public:
+    virtual bool init() override;
+    virtual void free() override;
+
+    virtual kern_return_t Start(IOService * provider) override;
+    virtual kern_return_t Stop(IOService * provider) override;
+
+    virtual bool handleStart(IOService * provider) override;
+
+    virtual OSDictionary * newDeviceDescription(void) override;
+    virtual OSData * newReportDescriptor(void) override;
+
+    virtual kern_return_t setReport(IOMemoryDescriptor * report,
+                                    IOHIDReportType      reportType,
+                                    IOOptionBits         options,
+                                    uint32_t             completionTimeout,
+                                    OSAction           * action) override;
+
+    // Completion for the asynchronous read of the controller's IN endpoint.
+    virtual void ReadComplete(OSAction * action,
+                              IOReturn   status,
+                              uint32_t   actualByteCount,
+                              uint64_t   completionTimestamp)
+        TYPE(IOUSBHostPipe::CompleteAsyncIO);
+
+protected:
+    // Queues the next asynchronous read on the interrupt IN pipe.
+    kern_return_t scheduleRead() LOCALONLY;
+};
+
+#endif /* XbloxGamepad_h */

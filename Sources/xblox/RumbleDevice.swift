@@ -21,14 +21,45 @@ import IOKit.hid
 /// enable everything (0x0F) and select motors by magnitude instead, which is
 /// simpler and was verified to work selectively.
 final class RumbleDevice {
+    /// How a controller accepts rumble. Which one is available depends on the
+    /// transport, and on whether the XbloxGamepad driver is installed.
+    private enum RumbleProtocol {
+        /// Bluetooth: standard PID report 3, 8 payload bytes.
+        /// [mask, leftHandle, rightHandle, leftTrigger, rightTrigger,
+        ///  duration, startDelay, loopCount]
+        case bluetoothPID
+        /// USB via the XbloxGamepad driver: GIP rumble frame as report 9,
+        /// 12 payload bytes. Apple's own driver does not expose this.
+        case gipUSB
+
+        var reportID: Int { self == .bluetoothPID ? 3 : 9 }
+        var payloadLength: Int { self == .bluetoothPID ? 8 : 12 }
+
+        var silence: [UInt8] {
+            switch self {
+            case .bluetoothPID: return [0x0F, 0, 0, 0, 0, 0, 0, 0]
+            case .gipUSB: return [0x00, 0x00, 0x09, 0x00, 0x0F, 0, 0, 0, 0, 0, 0, 0]
+            }
+        }
+
+        func payload(handle: UInt8, trigger: UInt8, ticks: UInt8) -> [UInt8] {
+            switch self {
+            case .bluetoothPID:
+                return [0x0F, handle, handle, trigger, trigger, ticks, 0, 0]
+            case .gipUSB:
+                // GIP frame minus its leading command byte, which is the report ID.
+                return [0x00, 0x00, 0x09, 0x00, 0x0F, trigger, trigger, handle, handle, ticks, 0, 0]
+            }
+        }
+    }
+
     private static let vendorMicrosoft = 0x045E
-    private static let rumbleReportID = 3
-    private static let payloadLength = 8
     private static let maxMagnitude: Float = 100
 
     private let queue = DispatchQueue(label: "com.fabianferno.xblox.rumble")
     private let manager: IOHIDManager
     private var device: IOHIDDevice?
+    private var proto: RumbleProtocol = .bluetoothPID
     private var stopWorkItem: DispatchWorkItem?
 
     private let lock = NSLock()
@@ -67,15 +98,21 @@ final class RumbleDevice {
             return false
         }
 
+        // Probe each protocol with a silent write; whichever the device
+        // accepts is the one it speaks.
         for candidate in candidates {
             guard IOHIDDeviceOpen(candidate, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else { continue }
-            guard write(silence, to: candidate) == kIOReturnSuccess else { continue }
-            lock.lock()
-            device = candidate
-            lock.unlock()
-            let transport = IOHIDDeviceGetProperty(candidate, kIOHIDTransportKey as CFString) as? String ?? "unknown"
-            setStatus("Rumble ready over \(transport)")
-            return true
+            for candidateProtocol in [RumbleProtocol.bluetoothPID, .gipUSB] {
+                guard write(candidateProtocol.silence, to: candidate, using: candidateProtocol) == kIOReturnSuccess else { continue }
+                lock.lock()
+                device = candidate
+                proto = candidateProtocol
+                lock.unlock()
+                let transport = IOHIDDeviceGetProperty(candidate, kIOHIDTransportKey as CFString) as? String ?? "unknown"
+                let via = candidateProtocol == .bluetoothPID ? "PID report 3" : "GIP report 9"
+                setStatus("Rumble ready over \(transport) via \(via)")
+                return true
+            }
         }
 
         lock.lock()
@@ -84,16 +121,14 @@ final class RumbleDevice {
         // Every Microsoft pad we can see refused the rumble report. On USB this
         // is expected; the pad has to be on Bluetooth.
         let transports = candidates.compactMap { IOHIDDeviceGetProperty($0, kIOHIDTransportKey as CFString) as? String }
-        setStatus("Controller found on \(transports.joined(separator: ", ")) but it has no rumble report — connect it over Bluetooth")
+        setStatus("Controller found on \(transports.joined(separator: ", ")) but it has no rumble report — connect it over Bluetooth, or install the XbloxGamepad driver for USB")
         return false
     }
 
-    private var silence: [UInt8] { [0x0F, 0, 0, 0, 0, 0, 0, 0] }
-
-    private func write(_ payload: [UInt8], to target: IOHIDDevice) -> IOReturn {
-        var bytes: [UInt8] = [UInt8(Self.rumbleReportID)] + payload
-        precondition(bytes.count == Self.payloadLength + 1)
-        return IOHIDDeviceSetReport(target, kIOHIDReportTypeOutput, CFIndex(Self.rumbleReportID), &bytes, bytes.count)
+    private func write(_ payload: [UInt8], to target: IOHIDDevice, using candidateProtocol: RumbleProtocol) -> IOReturn {
+        guard payload.count == candidateProtocol.payloadLength else { return kIOReturnBadArgument }
+        var bytes: [UInt8] = [UInt8(candidateProtocol.reportID)] + payload
+        return IOHIDDeviceSetReport(target, kIOHIDReportTypeOutput, CFIndex(candidateProtocol.reportID), &bytes, bytes.count)
     }
 
     /// Runs the motors at `intensity` (0...1) for `duration` seconds.
@@ -103,12 +138,14 @@ final class RumbleDevice {
             guard let self else { return }
             self.lock.lock()
             var target = self.device
+            var activeProtocol = self.proto
             self.lock.unlock()
 
             if target == nil {
                 guard self.connect() else { return }
                 self.lock.lock()
                 target = self.device
+                activeProtocol = self.proto
                 self.lock.unlock()
             }
             guard let target else { return }
@@ -118,9 +155,9 @@ final class RumbleDevice {
             // Duration is in 10ms units. Setting it alongside an explicit stop
             // means the motors cut out even if our stop never lands.
             let ticks = UInt8(min(255, max(1, duration * 100)))
-            let payload: [UInt8] = [0x0F, handle, handle, trigger, trigger, ticks, 0, 0]
+            let payload = activeProtocol.payload(handle: handle, trigger: trigger, ticks: ticks)
 
-            let result = self.write(payload, to: target)
+            let result = self.write(payload, to: target, using: activeProtocol)
             guard result == kIOReturnSuccess else {
                 // The pad probably went away; drop it so the next call rescans.
                 self.lock.lock()
@@ -133,7 +170,7 @@ final class RumbleDevice {
             self.stopWorkItem?.cancel()
             let stop = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                _ = self.write(self.silence, to: target)
+                _ = self.write(activeProtocol.silence, to: target, using: activeProtocol)
             }
             self.stopWorkItem = stop
             self.queue.asyncAfter(deadline: .now() + duration, execute: stop)
@@ -156,8 +193,9 @@ final class RumbleDevice {
             self.stopWorkItem?.cancel()
             self.lock.lock()
             let target = self.device
+            let activeProtocol = self.proto
             self.lock.unlock()
-            if let target { _ = self.write(self.silence, to: target) }
+            if let target { _ = self.write(activeProtocol.silence, to: target, using: activeProtocol) }
         }
     }
 
